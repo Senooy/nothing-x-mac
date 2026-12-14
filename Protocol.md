@@ -18,6 +18,10 @@ Each entry is tagged:
 - Bluetooth Classic **RFCOMM**, SDP service "NT LINK", UUID
   `AEAC4A03-DFF5-498F-843A-34487CF133EB` (channel 15 on this headphone — always resolve it
   through SDP, never hard-code it).
+- The **Headphone (1) Pro** (product B175) speaks the same protocol but has no NT LINK SDP record: the
+  control channel is RFCOMM **15**, reachable without SDP. The official Android app does the same (NT LINK
+  by UUID, then raw channel 15). Its other RFCOMM services (BESOTA, TOTA, AUDIODO, IOSSPP = iAP2,
+  RFCOMM COM) do not answer `55 60 01` frames.
 - `/dev/cu.NothingHeadphone1` belongs to a *different* SPP service and stays silent: do not use it.
 - On macOS use `IOBluetooth` (`performSDPQuery` → `openRFCOMMChannelAsync`). The process must be a
   real `.app` bundle with `NSBluetoothAlwaysUsageDescription`; a bare binary started from a

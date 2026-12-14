@@ -5,6 +5,9 @@ enum NT {
     /// UUID du service SDP « NT LINK » (AEAC4A03-DFF5-498F-843A-34487CF133EB).
     static let serviceUUID: [UInt8] = [0xAE, 0xAC, 0x4A, 0x03, 0xDF, 0xF5, 0x49, 0x8F,
                                        0x84, 0x3A, 0x34, 0x48, 0x7C, 0xF1, 0x33, 0xEB]
+    /// RFCOMM channel to open when no SDP record carries NT LINK. The Headphone (1) Pro serves the
+    /// same protocol on channel 15 without advertising it; the official app falls back to 15 too.
+    static let fallbackChannel: UInt8 = 15
 
     enum Cmd {
         static let readDeviceInfo: UInt16 = 0xC006

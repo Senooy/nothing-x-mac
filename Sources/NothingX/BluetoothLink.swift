@@ -16,6 +16,13 @@ import IOBluetooth
 /// The gate is checked again whenever the app becomes active (the user may have flipped the switch in
 /// System Settings) and every 3 s while it is closed, so access granted later works without a restart,
 /// and access revoked while running closes the link.
+/// Raw RFCOMM traffic to stderr when `NX_TRACE=1` (for mapping a new model's protocol).
+private let traceEnabled = ProcessInfo.processInfo.environment["NX_TRACE"] == "1"
+private func trace(_ dir: String, _ bytes: [UInt8]) {
+    guard traceEnabled else { return }
+    FileHandle.standardError.write("\(dir) \(bytes.map { String(format: "%02x", $0) }.joined(separator: " "))\n".data(using: .utf8)!)
+}
+
 final class BluetoothLink: NSObject, IOBluetoothRFCOMMChannelDelegate {
     enum State { case searching, connecting, connected, permissionPending, permissionDenied }
 
@@ -155,6 +162,11 @@ final class BluetoothLink: NSObject, IOBluetoothRFCOMMChannelDelegate {
                 break
             }
         }
+        if channelID == 0 { channelID = NT.fallbackChannel }
+        // NX_CHANNEL=<id> forces an RFCOMM channel, for probing a new model's services.
+        if let forced = ProcessInfo.processInfo.environment["NX_CHANNEL"].flatMap({ BluetoothRFCOMMChannelID($0) }) {
+            channelID = forced
+        }
         guard channelID != 0 else { return fail() }
         var opened: IOBluetoothRFCOMMChannel?
         if dev.openRFCOMMChannelAsync(&opened, withChannelID: channelID, delegate: self) != kIOReturnSuccess {
@@ -174,6 +186,7 @@ final class BluetoothLink: NSObject, IOBluetoothRFCOMMChannelDelegate {
             return fail()
         }
         if error == kIOReturnSuccess {
+            if traceEnabled { FileHandle.standardError.write("open rfcomm=\(rfcommChannel.getID())\n".data(using: .utf8)!) }
             state = .connected
         } else {
             fail()
@@ -187,12 +200,14 @@ final class BluetoothLink: NSObject, IOBluetoothRFCOMMChannelDelegate {
 
     func rfcommChannelData(_ rfcommChannel: IOBluetoothRFCOMMChannel!, data dataPointer: UnsafeMutableRawPointer!, length dataLength: Int) {
         let bytes = [UInt8](UnsafeRawBufferPointer(start: dataPointer, count: dataLength))
+        trace("RX", bytes)
         for frame in parser.feed(bytes) { onFrame?(frame) }
     }
 
     @discardableResult
     func send(_ bytes: [UInt8]) -> Bool {
         guard let channel, state == .connected else { return false }
+        trace("TX", bytes)
         var data = bytes
         let n = UInt16(data.count)
         return data.withUnsafeMutableBytes { channel.writeSync($0.baseAddress, length: n) == kIOReturnSuccess }
