@@ -66,7 +66,7 @@ struct OnboardingBody: View {
 struct WelcomeStep: View {
     var body: some View {
         OnboardingPage(title: "Your headphone, from the Mac.",
-                       message: "Nothing X controls the Nothing Headphone (1) from macOS: battery, noise control, spatial audio, equalizer and gestures.") {
+                       message: "Nothing X controls the Nothing Headphone (1) and (1) Pro from macOS: battery, noise control, spatial audio, equalizer and gestures.") {
             Text("Unofficial. Not affiliated with Nothing Technology Limited.")
                 .ntLabel(NTColor.disabled)
                 .fixedSize(horizontal: false, vertical: true)
