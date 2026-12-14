@@ -16,6 +16,12 @@ final class HeadphoneModel {
     var ancRaw: UInt8?
     var lastANCLevel: UInt8 = ANCLevel.high.rawValue
     var eqPreset: UInt8?
+    /// Headphone (1) Pro only: selected EQ preset and spatial sound mode. Advanced presets cannot be
+    /// read back from the headphone, so the last one picked here is remembered.
+    var proPreset: ProPreset?
+    var proSpatial: ProSpatial?
+    /// The (1) Pro has its own EQ presets and spatial modes, and lets EQ and spatial audio run together.
+    var isPro: Bool { deviceName.localizedCaseInsensitiveContains("pro") }
     var eqProfile: EQProfile?
     var spatial: SpatialState?
     var bassBoostOn = false
@@ -91,6 +97,7 @@ final class HeadphoneModel {
             charging = false
             ancRaw = nil
             eqPreset = nil
+            proPreset = nil
             spatial = nil
             gestures = []
             resetDeviceSettings()
@@ -155,6 +162,7 @@ final class HeadphoneModel {
         await refreshANC()
         if let p = await request(NT.Cmd.readSpatial), let s = SpatialState.decode(p) { spatial = s }
         if !eqBusy, let p = await request(NT.Cmd.readEQPreset), let v = p.first, v != eqPreset { eqPreset = v; await refreshEQ() }
+        if isPro, !eqBusy { await refreshProEQ() }
         if pollTick % 6 == 0 { await refreshBattery() }
         if pollTick % 6 == 3, deviceWrites == 0, !findPlaying { await refreshDeviceSettings() }   // 5 cheap reads, every ~30 s
     }
@@ -185,6 +193,7 @@ final class HeadphoneModel {
     /// Reads the preset and the custom curve. When the device is on its built-in Balanced preset the
     /// bars are shown flat; otherwise they show the device's custom curve.
     func refreshEQ(keepBars: Bool = false) async {
+        if isPro { await refreshProEQ() }
         if let p = await request(NT.Cmd.readEQPreset), let v = p.first { eqPreset = v }
         if let p = await request(NT.Cmd.readCustomEQ, [0]), let eq = EQProfile.decode(p), !keepBars {
             eqProfile = eq
@@ -305,6 +314,55 @@ final class HeadphoneModel {
         }
     }
 
+    private static let proPresetKey = "pro.advancedPreset"
+
+    /// Headphone (1) Pro: simple mode reports its preset; advanced mode shows the last advanced pick.
+    func refreshProEQ() async {
+        guard let m = await request(NT.Cmd.readEQMode), let mode = m.first else { return }
+        if mode == 0 {
+            if let p = await request(NT.Cmd.readEQPreset), let v = p.first {
+                proPreset = ProPreset.simple.first { $0.device == v }
+            }
+        } else {
+            let saved = UserDefaults.standard.string(forKey: Self.proPresetKey)
+            proPreset = ProPreset.advanced.first { "\($0)" == saved }
+        }
+    }
+
+    /// Headphone (1) Pro: applies a preset the way the official app does.
+    func selectPro(_ preset: ProPreset) {
+        let previous = proPreset
+        proPreset = preset
+        Task {
+            var ok: Bool
+            if let v = preset.device {
+                ok = Self.acked(await request(NT.Cmd.setEQMode, [0]))
+                if ok { ok = Self.acked(await request(NT.Cmd.setEQPreset, [v])) }
+            } else if let c = preset.curves {
+                ok = Self.acked(await request(NT.Cmd.setEQMode, [1]))
+                if ok { ok = Self.acked(await request(NT.Cmd.setCustomEQ, c.main)) }
+                if ok { ok = Self.acked(await request(NT.Cmd.setSecondEQ, c.second)) }
+                if ok { UserDefaults.standard.set("\(preset)", forKey: Self.proPresetKey) }
+            } else {
+                ok = false
+            }
+            if !ok { proPreset = previous }
+            report(ok, String(localized: "EQ"))
+        }
+    }
+
+    /// Headphone (1) Pro: spatial sound mode. The headphone has no read for it that we know of.
+    func selectProSpatial(_ mode: ProSpatial) {
+        let previous = proSpatial
+        proSpatial = mode
+        Task {
+            _ = await request(NT.Cmd.spatialPrime, [1])
+            let ok = Self.acked(await request(NT.Cmd.setSpatialMode, mode == .off ? [0, 0] : [1, mode.rawValue]))
+            if !ok { proSpatial = previous }
+            report(ok, String(localized: "Spatial audio"))
+        }
+    }
+
     /// Edits a band locally; the write to the headphone is deferred while dragging.
     func setBandGain(_ index: Int, _ gain: Float) {
         if isWired { return softwareSetBandGain(index, gain) }
@@ -414,7 +472,7 @@ final class HeadphoneModel {
     func setSpatial(on: Bool, headTracking: Bool) {
         spatial = SpatialState(on: on, headTracking: on && headTracking)
         Task {
-            if on {
+            if on, !isPro {   // the (1) Pro keeps EQ and bass boost under spatial audio
                 if eqPreset != EQPreset.deviceBalanced {
                     _ = await request(NT.Cmd.setEQPreset, [EQPreset.deviceBalanced, 0])
                     showGains(EQPreset.balanced.gains!)

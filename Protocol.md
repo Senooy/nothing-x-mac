@@ -227,3 +227,20 @@ stayed at 44.1 kHz. The app therefore does not offer it.
 `F002 [06, 01]` makes the headphone ring (side `06` = the single unit), `F002 [06, 00]` stops it. Verified with
 the headphone off the head: it sounds, and the app's 2 s pulse then stops it. There is no read command.
 
+
+## Headphone (1) Pro — observed
+
+From an iPhone capture of the official app (firmware 1.0.1.58). **observed** = sent by the official app
+and acknowledged; meanings come from what the user tapped.
+
+| Cmd | Payload | Meaning |
+|---|---|---|
+| `C04C` / `F04F` | `[0]` simple, `[1]` advanced | EQ mode |
+| `C01F` / `F010` | **1 byte**: 0 Balanced, 3 More bass, 2 More treble, 1 More vocals, 7 More detail | simple preset |
+| `F050` + `F06D` | two curves (`F050` format) | advanced preset (Electronica, Grime, Bass, British Rock, Neo Jazz by Metropolis Studios); the app writes both, see `ProPreset.curves` |
+| `F05D [1]`, then `F079` | `[1, m]`: 1 Standard, 5 Studio, 4 Live house, 3 Concert hall, 2 Club; `[0, 0]` off | spatial sound mode |
+| `F00F` | as on the (1): 4 ANC, 7 transparency, 5 off | noise control |
+| `C041` / `F040` | `[1]` on (`C041` read `02` = off, unverified) | low lag mode |
+| `F004` | `[1, 1, 1]` on, `[1, 1, 0]` off | in-ear detection |
+
+The Dirac Opteo commands found in the Android app (`C050`/`F01D`) get no reply on this firmware.

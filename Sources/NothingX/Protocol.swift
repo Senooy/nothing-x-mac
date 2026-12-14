@@ -21,6 +21,15 @@ enum NT {
         static let readGestures: UInt16 = 0xC018
         static let setANC: UInt16 = 0xF00F
         static let setEQPreset: UInt16 = 0xF010
+        // Headphone (1) Pro (from an iPhone capture of the official app, firmware 1.0.1.58).
+        /// EQ mode: `[0]` simple (device presets via `F010`, one byte), `[1]` advanced (curves).
+        static let readEQMode: UInt16 = 0xC04C
+        static let setEQMode: UInt16 = 0xF04F
+        /// Second curve the official app writes with every advanced preset (same format as `F050`).
+        static let setSecondEQ: UInt16 = 0xF06D
+        /// Spatial sound mode: `[1, mode]`, `[0, 0]` = off. The app sends `F05D [1]` just before.
+        static let setSpatialMode: UInt16 = 0xF079
+        static let spatialPrime: UInt16 = 0xF05D
         static let setCustomEQ: UInt16 = 0xF050
         static let setBassBoost: UInt16 = 0xF051
         static let setSpatial: UInt16 = 0xF052
@@ -161,6 +170,98 @@ enum EQPreset: CaseIterable {
     /// Device preset values: 0 = balanced, 5 = custom curve (the others are accepted but not used).
     static let deviceBalanced: UInt8 = 0
     static let deviceCustom: UInt8 = 5
+}
+
+/// Headphone (1) Pro EQ presets, as in the official app. Simple ones are device presets (`F010`);
+/// advanced ones are curves the app writes itself (`F050` + `F06D`), copied from its traffic.
+enum ProPreset: CaseIterable {
+    case balanced, moreBass, moreTreble, moreVocals, moreDetail
+    case electronica, grime, bass, britishRock, neoJazz
+
+    var label: String {
+        switch self {
+        case .balanced: String(localized: "Balanced")
+        case .moreBass: String(localized: "More bass")
+        case .moreTreble: String(localized: "More treble")
+        case .moreVocals: String(localized: "More vocals")
+        case .moreDetail: String(localized: "More detail")
+        case .electronica: String(localized: "Electronica")
+        case .britishRock: String(localized: "British rock")
+        case .grime: String(localized: "Grime")
+        case .bass: String(localized: "Bass")
+        case .neoJazz: String(localized: "Neo jazz")
+        }
+    }
+
+    /// Fits a five-way segmented row: the "More" of the simple presets is implied by their caption.
+    var shortLabel: String {
+        switch self {
+        case .moreBass: String(localized: "Bass")
+        case .moreTreble: String(localized: "Treble")
+        case .moreVocals: String(localized: "Vocals")
+        case .moreDetail: String(localized: "Detail")
+        default: label
+        }
+    }
+
+    static let simple: [ProPreset] = [.balanced, .moreBass, .moreTreble, .moreVocals, .moreDetail]
+    static let advanced: [ProPreset] = [.electronica, .grime, .bass, .britishRock, .neoJazz]
+
+    /// `F010` value of a simple preset.
+    var device: UInt8? {
+        switch self {
+        case .balanced: 0
+        case .moreBass: 3
+        case .moreTreble: 2
+        case .moreVocals: 1
+        case .moreDetail: 7
+        default: nil
+        }
+    }
+
+    /// `F050` and `F06D` payloads of an advanced preset, copied from the official app's traffic.
+    var curves: (main: [UInt8], second: [UInt8])? {
+        switch self {
+        case .electronica: (Self.hex("0003000000000100000000000048420000803f010000000000007a430000803f010000000000007a450000803f"),
+                            Self.hex("000200000000010000803f0040ce450000803f010000803f00606a469a99993e"))
+        case .grime: (Self.hex("000200000000010000004000000c420000803f010000c03f0000fa440000803f"),
+                      Self.hex("00010000000001000080bf00606a469a99993e"))
+        case .bass: (Self.hex("000300000000010000004000005c429a99193f01000080bf0040b5450000003f01000080bf0080a2440000803f"),
+                     Self.hex("000100000000010000c0bf00204b469a99993e"))
+        case .britishRock: (Self.hex("000300000000010000803f00005c433333b33f010000803f000048443333b33f010000803f00404e450000803f"),
+                            Self.hex("000300000000010000004000e0ab450000c03f01000080bf00d004463333333f01000000c000204b460000803f"))
+        case .neoJazz: (Self.hex("000200000000010000803f00005c430000803f010000c0bf0040b5450000003f"),
+                        Self.hex("00020000000001000000c00040ce450000003f010000003f005043469a99993e"))
+        default: nil
+        }
+    }
+
+    private static func hex(_ s: String) -> [UInt8] {
+        var out: [UInt8] = []
+        var i = s.startIndex
+        while i < s.endIndex {
+            let j = s.index(i, offsetBy: 2)
+            out.append(UInt8(s[i..<j], radix: 16)!)
+            i = j
+        }
+        return out
+    }
+}
+
+/// Headphone (1) Pro spatial sound modes (`F079 [1, mode]`).
+enum ProSpatial: UInt8, CaseIterable {
+    case off = 0, standard = 1, studio = 5, liveHouse = 4, concertHall = 3, club = 2
+
+    var label: String {
+        switch self {
+        case .off: String(localized: "Off")
+        case .standard: String(localized: "Standard")
+        case .studio: String(localized: "Studio")
+        case .liveHouse: String(localized: "Live house")
+        case .concertHall: String(localized: "Concert hall")
+        case .club: String(localized: "Club")
+        }
+    }
 }
 
 struct EQBand: Identifiable, Equatable {

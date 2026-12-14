@@ -124,7 +124,24 @@ struct ContentView: View {
         return state.on ? .headphone : .off
     }
 
+    /// Headphone (1) Pro: the official app offers sound modes instead of the (1)'s on/off + head tracking.
+    private var proSpatialAudio: some View {
+        let modes = ProSpatial.allCases
+        return VStack(alignment: .leading, spacing: 16) {
+            SectionHeader(title: "Spatial audio")
+            Segmented(options: modes.prefix(3).map { ($0, $0.label) }, selection: model.proSpatial) { model.selectProSpatial($0) }
+            Segmented(options: modes.suffix(3).map { ($0, $0.label) }, selection: model.proSpatial) { model.selectProSpatial($0) }
+        }
+        .disabled(!connected)
+        .opacity(connected ? 1 : 0.4)
+    }
+
+    @ViewBuilder
     private var spatialAudio: some View {
+        if model.isPro { proSpatialAudio } else { classicSpatialAudio }
+    }
+
+    private var classicSpatialAudio: some View {
         let state = model.spatial
         return VStack(alignment: .leading, spacing: 16) {
             SectionHeader(title: "Spatial audio")
@@ -195,13 +212,21 @@ struct ContentView: View {
     private var equalizer: some View {
         let usable = connected || model.isWired
         let profile = model.isWired ? model.softwareEQProfile : model.eqProfile
+        let pro = model.isPro && !model.isWired
+        // The (1) firmware ignores EQ writes while spatial audio is on; the (1) Pro does not.
+        let blocked = spatialOn && !model.isWired && !model.isPro
         return VStack(alignment: .leading, spacing: 24) {
             SectionHeader(title: "Equalizer")
-            Segmented(
-                options: EQPreset.allCases.map { ($0, $0.label) },
-                selection: model.isWired ? model.softwareSelectedPreset : model.selectedPreset
-            ) { model.selectPreset($0) }
-            if let eq = profile {
+            if pro {
+                proPresetRow("Simple", ProPreset.simple)
+                proPresetRow("Advanced", ProPreset.advanced)
+            } else {
+                Segmented(
+                    options: EQPreset.allCases.map { ($0, $0.label) },
+                    selection: model.isWired ? model.softwareSelectedPreset : model.selectedPreset
+                ) { model.selectPreset($0) }
+            }
+            if let eq = profile, !pro {
                 HStack(alignment: .top, spacing: 0) {
                     ForEach(eq.bands) { band in
                         BandSlider(gain: band.gain, freq: band.freq) { model.setBandGain(band.id, $0) } onEnd: {
@@ -222,8 +247,15 @@ struct ContentView: View {
                 }
             }
         }
-        .disabled(!usable || (spatialOn && !model.isWired))
-        .opacity(usable ? ((spatialOn && !model.isWired) ? 0.4 : 1) : 0.4)
+        .disabled(!usable || blocked)
+        .opacity(usable ? (blocked ? 0.4 : 1) : 0.4)
+    }
+
+    private func proPresetRow(_ title: LocalizedStringKey, _ presets: [ProPreset]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title).ntLabel(NTColor.disabled)
+            Segmented(options: presets.map { ($0, $0.shortLabel) }, selection: model.proPreset) { model.selectPro($0) }
+        }
     }
 
     // MARK: Gestures
