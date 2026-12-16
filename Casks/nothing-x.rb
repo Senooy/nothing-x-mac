@@ -1,6 +1,6 @@
 cask "nothing-x" do
-  version "0.4.0"
-  sha256 "8fe8646a1d5bd1a8b5a345b2120771f7f6b48adcd95dace739c864dbe79aff84"
+  version "0.5.0"
+  sha256 "10f53f5a275cfb838bbb8f8d629689bd78c6b7d61a26086a271e7220e4495a11"
 
   url "https://github.com/Senooy/nothing-x-mac/releases/download/v#{version}/NothingX-#{version}.dmg"
   name "Nothing X"
