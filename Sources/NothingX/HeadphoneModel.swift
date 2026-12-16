@@ -98,6 +98,9 @@ final class HeadphoneModel {
             ancRaw = nil
             eqPreset = nil
             proPreset = nil
+            proSpatial = nil
+            proEQSeq += 1
+            proSpatialSeq += 1
             spatial = nil
             gestures = []
             resetDeviceSettings()
@@ -107,7 +110,7 @@ final class HeadphoneModel {
             connection = .connected
             Task {
                 await refreshAll()
-                if anchorWanted { await startMacAnchor() }
+                if anchorWanted, !isPro { await startMacAnchor() }
             }
         }
         notifier.connectionChanged(connected: connection == .connected, deviceName: deviceName)
@@ -160,9 +163,12 @@ final class HeadphoneModel {
         guard connection == .connected, pending.isEmpty else { return }
         pollTick += 1
         await refreshANC()
-        if let p = await request(NT.Cmd.readSpatial), let s = SpatialState.decode(p) { spatial = s }
-        if !eqBusy, let p = await request(NT.Cmd.readEQPreset), let v = p.first, v != eqPreset { eqPreset = v; await refreshEQ() }
-        if isPro, !eqBusy { await refreshProEQ() }
+        if isPro {
+            if !eqBusy { await refreshProEQ() }
+        } else {
+            if let p = await request(NT.Cmd.readSpatial), let s = SpatialState.decode(p) { spatial = s }
+            if !eqBusy, let p = await request(NT.Cmd.readEQPreset), let v = p.first, v != eqPreset { eqPreset = v; await refreshEQ() }
+        }
         if pollTick % 6 == 0 { await refreshBattery() }
         if pollTick % 6 == 3, deviceWrites == 0, !findPlaying { await refreshDeviceSettings() }   // 5 cheap reads, every ~30 s
     }
@@ -193,7 +199,7 @@ final class HeadphoneModel {
     /// Reads the preset and the custom curve. When the device is on its built-in Balanced preset the
     /// bars are shown flat; otherwise they show the device's custom curve.
     func refreshEQ(keepBars: Bool = false) async {
-        if isPro { await refreshProEQ() }
+        if isPro { await refreshProEQ(); return }
         if let p = await request(NT.Cmd.readEQPreset), let v = p.first { eqPreset = v }
         if let p = await request(NT.Cmd.readCustomEQ, [0]), let eq = EQProfile.decode(p), !keepBars {
             eqProfile = eq
@@ -202,6 +208,7 @@ final class HeadphoneModel {
     }
 
     func refreshSpatial() async {
+        guard !isPro else { return }
         if let p = await request(NT.Cmd.readSpatial), let s = SpatialState.decode(p) { spatial = s }
         if let p = await request(NT.Cmd.readBassBoost), p.count >= 2 {
             bassBoostOn = p[0] != 0
@@ -315,6 +322,9 @@ final class HeadphoneModel {
     }
 
     private static let proPresetKey = "pro.advancedPreset"
+    private var proEQWrites = 0
+    private var proEQSeq = 0
+    private var proSpatialSeq = 0
 
     /// Headphone (1) Pro: simple mode reports its preset; advanced mode shows the last advanced pick.
     func refreshProEQ() async {
@@ -324,8 +334,8 @@ final class HeadphoneModel {
                 proPreset = ProPreset.simple.first { $0.device == v }
             }
         } else {
-            let saved = UserDefaults.standard.string(forKey: Self.proPresetKey)
-            proPreset = ProPreset.advanced.first { "\($0)" == saved }
+            let saved = UserDefaults.standard.string(forKey: Self.proPresetKey).flatMap(ProPreset.init(rawValue:))
+            proPreset = saved.flatMap { ProPreset.advanced.contains($0) ? $0 : nil }
         }
     }
 
@@ -333,7 +343,15 @@ final class HeadphoneModel {
     func selectPro(_ preset: ProPreset) {
         let previous = proPreset
         proPreset = preset
+        eqEditedAt = Date()
+        proEQSeq += 1
+        let seq = proEQSeq
+        proEQWrites += 1
         Task {
+            defer {
+                proEQWrites -= 1
+                eqEditedAt = Date()
+            }
             var ok: Bool
             if let v = preset.device {
                 ok = Self.acked(await request(NT.Cmd.setEQMode, [0]))
@@ -342,11 +360,15 @@ final class HeadphoneModel {
                 ok = Self.acked(await request(NT.Cmd.setEQMode, [1]))
                 if ok { ok = Self.acked(await request(NT.Cmd.setCustomEQ, c.main)) }
                 if ok { ok = Self.acked(await request(NT.Cmd.setSecondEQ, c.second)) }
-                if ok { UserDefaults.standard.set("\(preset)", forKey: Self.proPresetKey) }
+                if ok { UserDefaults.standard.set(preset.rawValue, forKey: Self.proPresetKey) }
             } else {
                 ok = false
             }
-            if !ok { proPreset = previous }
+            guard connection == .connected, proEQSeq == seq else { return }
+            if !ok {
+                proPreset = previous
+                await refreshProEQ()
+            }
             report(ok, String(localized: "EQ"))
         }
     }
@@ -355,9 +377,12 @@ final class HeadphoneModel {
     func selectProSpatial(_ mode: ProSpatial) {
         let previous = proSpatial
         proSpatial = mode
+        proSpatialSeq += 1
+        let seq = proSpatialSeq
         Task {
             _ = await request(NT.Cmd.spatialPrime, [1])
-            let ok = Self.acked(await request(NT.Cmd.setSpatialMode, mode == .off ? [0, 0] : [1, mode.rawValue]))
+            let ok = Self.acked(await request(NT.Cmd.setSpatialMode, mode.payload))
+            guard connection == .connected, proSpatialSeq == seq else { return }
             if !ok { proSpatial = previous }
             report(ok, String(localized: "Spatial audio"))
         }
@@ -373,7 +398,7 @@ final class HeadphoneModel {
 
     /// True while the user is adjusting the bars or a commit is on its way: nothing may overwrite them.
     private var eqBusy: Bool {
-        eqCommitRunning || eqCommit != nil || Date().timeIntervalSince(eqEditedAt) < 3
+        eqCommitRunning || eqCommit != nil || proEQWrites > 0 || Date().timeIntervalSince(eqEditedAt) < 3
     }
 
     /// Sends the current bars as the Custom curve (called when a drag ends). Commits never overlap: edits

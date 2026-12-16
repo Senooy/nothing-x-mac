@@ -377,3 +377,60 @@ final class DeviceSettingTests: XCTestCase {
         for raw in [UInt8(1), 2, 3, 4] { XCTAssertEqual(ANCState.kind(of: raw), .anc) }
     }
 }
+
+final class HeadphoneProTests: XCTestCase {
+    func testFallbackChannelAndProCommands() {
+        XCTAssertEqual(NT.fallbackChannel, 15)
+        XCTAssertEqual(NT.Cmd.readEQMode, 0xC04C)
+        XCTAssertEqual(NT.Cmd.setEQMode, 0xF04F)
+        XCTAssertEqual(NT.Cmd.setSecondEQ, 0xF06D)
+        XCTAssertEqual(NT.Cmd.setSpatialMode, 0xF079)
+        XCTAssertEqual(NT.Cmd.spatialPrime, 0xF05D)
+    }
+
+    func testProPresetsPartitionAllCases() {
+        XCTAssertEqual(ProPreset.simple.count + ProPreset.advanced.count, ProPreset.allCases.count)
+        XCTAssertEqual(Set(ProPreset.simple).intersection(Set(ProPreset.advanced)).count, 0)
+        XCTAssertEqual(Set(ProPreset.simple + ProPreset.advanced), Set(ProPreset.allCases))
+    }
+
+    func testSimpleProPresetDeviceIds() {
+        XCTAssertEqual(ProPreset.balanced.device, 0)
+        XCTAssertEqual(ProPreset.moreVocals.device, 1)
+        XCTAssertEqual(ProPreset.moreTreble.device, 2)
+        XCTAssertEqual(ProPreset.moreBass.device, 3)
+        XCTAssertEqual(ProPreset.moreDetail.device, 7)
+        for preset in ProPreset.simple {
+            XCTAssertNotNil(preset.device)
+            XCTAssertNil(preset.curves)
+        }
+    }
+
+    func testAdvancedProPresetCurvesDecodeAsEQProfiles() {
+        for preset in ProPreset.advanced {
+            XCTAssertNil(preset.device, "\(preset)")
+            guard let curves = preset.curves else {
+                XCTFail("missing curves for \(preset)")
+                continue
+            }
+            let main = EQProfile.decode(curves.main)
+            let second = EQProfile.decode(curves.second)
+            XCTAssertNotNil(main, "main curve for \(preset)")
+            XCTAssertNotNil(second, "second curve for \(preset)")
+            XCTAssertEqual(main?.encode(), curves.main, "round-trip main curve for \(preset)")
+            XCTAssertEqual(second?.encode(), curves.second, "round-trip second curve for \(preset)")
+            XCTAssertFalse(main?.bands.isEmpty ?? true, "non-empty main bands for \(preset)")
+            XCTAssertFalse(second?.bands.isEmpty ?? true, "non-empty second bands for \(preset)")
+            XCTAssertEqual(ProPreset(rawValue: preset.rawValue), preset)
+        }
+    }
+
+    func testProSpatialPayloads() {
+        XCTAssertEqual(ProSpatial.off.payload, [0, 0])
+        XCTAssertEqual(ProSpatial.standard.payload, [1, 1])
+        XCTAssertEqual(ProSpatial.club.payload, [1, 2])
+        XCTAssertEqual(ProSpatial.concertHall.payload, [1, 3])
+        XCTAssertEqual(ProSpatial.liveHouse.payload, [1, 4])
+        XCTAssertEqual(ProSpatial.studio.payload, [1, 5])
+    }
+}

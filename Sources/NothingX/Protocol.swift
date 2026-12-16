@@ -174,7 +174,7 @@ enum EQPreset: CaseIterable {
 
 /// Headphone (1) Pro EQ presets, as in the official app. Simple ones are device presets (`F010`);
 /// advanced ones are curves the app writes itself (`F050` + `F06D`), copied from its traffic.
-enum ProPreset: CaseIterable {
+enum ProPreset: String, CaseIterable {
     case balanced, moreBass, moreTreble, moreVocals, moreDetail
     case electronica, grime, bass, britishRock, neoJazz
 
@@ -251,6 +251,9 @@ enum ProPreset: CaseIterable {
 /// Headphone (1) Pro spatial sound modes (`F079 [1, mode]`).
 enum ProSpatial: UInt8, CaseIterable {
     case off = 0, standard = 1, studio = 5, liveHouse = 4, concertHall = 3, club = 2
+
+    /// `F079` payload: `[0, 0]` when off, `[1, mode]` otherwise.
+    var payload: [UInt8] { self == .off ? [0, 0] : [1, rawValue] }
 
     var label: String {
         switch self {
