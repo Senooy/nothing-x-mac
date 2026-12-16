@@ -1,7 +1,7 @@
 <h1 align="center">NOTHING&nbsp;X&nbsp;for&nbsp;Mac</h1>
 
 <p align="center">
-  A lightweight, native macOS companion for the <b>Nothing Headphone (1)</b>.<br/>
+  A lightweight, native macOS companion for the <b>Nothing Headphone (1)</b> and <b>(1) Pro</b>.<br/>
   Noise control, spatial audio, equalizer and battery — without reaching for your phone.
 </p>
 
@@ -89,7 +89,7 @@ The cask is marked `auto_updates`, so `brew upgrade` leaves the app to Sparkle.
 ## Requirements
 
 - macOS 14.2 or later (built with Xcode 27 / Swift 6.4)
-- A Nothing Headphone (1), paired and connected to your Mac
+- A Nothing Headphone (1) or (1) Pro, paired and connected to your Mac
 - Bluetooth permission for the app, plus System Audio Recording for the Mac anchor mode and the software equalizer (macOS asks on first use)
 
 ## Build
@@ -236,8 +236,8 @@ waits for the headphone, offers the two notifications and introduces the Mac anc
 
 ## Contributing
 
-Pull requests are very welcome. The app only supports the **Nothing Headphone (1)** today because that is the
-only device its author owns, and the goal is to cover as many Nothing and CMF devices as possible. If you own
+Pull requests are very welcome. The app supports the **Nothing Headphone (1)** and **(1) Pro** today; the (1) was the
+only device its author owned, and the goal is to cover as many Nothing and CMF devices as possible. If you own
 another one, you are the person who can make that happen.
 
 You do not have to write Swift to help. An issue with your model, its firmware version, and whether the app

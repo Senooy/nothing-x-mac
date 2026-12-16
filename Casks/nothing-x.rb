@@ -4,7 +4,7 @@ cask "nothing-x" do
 
   url "https://github.com/Senooy/nothing-x-mac/releases/download/v#{version}/NothingX-#{version}.dmg"
   name "Nothing X"
-  desc "Unofficial controller for the Nothing Headphone (1)"
+  desc "Unofficial controller for the Nothing Headphone (1) and (1) Pro"
   homepage "https://github.com/Senooy/nothing-x-mac"
 
   livecheck do
