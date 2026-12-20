@@ -62,8 +62,8 @@ final class USBHeadphoneMonitor {
     @ObservationIgnored private var tracker = USBPresenceTracker()
     @ObservationIgnored private var session: Session?
 
-    /// Starts watching and reports devices already attached before it returns. Cheap: no polling, no I/O
-    /// beyond a registry walk of the (at most one) device with this vendor id.
+    /// Starts watching and reports devices already attached before it returns. Cheap: no polling,
+    /// event-driven IOKit notifications filtered by vendor id before reading product strings.
     func start() {
         guard session == nil else { return }
         let refcon = Unmanaged.passUnretained(self).toOpaque()
@@ -83,34 +83,41 @@ final class USBHeadphoneMonitor {
     // MARK: Iterators
 
     fileprivate func drainAttached(_ iterator: io_iterator_t) {
+        var changed = false
         while case let service = IOIteratorNext(iterator), service != 0 {
             defer { IOObjectRelease(service) }
-            var entryID: UInt64 = 0
-            guard IORegistryEntryGetRegistryEntryID(service, &entryID) == KERN_SUCCESS else { continue }
-            let vendor = Self.number(service, "idVendor") ?? 0
+            guard let vendor = Self.number(service, "idVendor"), USBHeadphoneMatch.vendorIDs.contains(vendor) else { continue }
             let name = Self.string(service, "kUSBProductString") ?? Self.string(service, "USB Product Name")
             guard USBHeadphoneMatch.matches(vendorID: vendor, productName: name), let name else { continue }
+            var entryID: UInt64 = 0
+            guard IORegistryEntryGetRegistryEntryID(service, &entryID) == KERN_SUCCESS else { continue }
             let serial = Self.string(service, "kUSBSerialNumberString") ?? Self.string(service, "USB Serial Number")
             tracker.attach(id: entryID, productName: name, serial: serial)
+            changed = true
         }
-        publish()
+        if changed { publish() }
     }
 
     fileprivate func drainTerminated(_ iterator: io_iterator_t) {
+        var changed = false
         while case let service = IOIteratorNext(iterator), service != 0 {
             defer { IOObjectRelease(service) }
             var entryID: UInt64 = 0
-            if IORegistryEntryGetRegistryEntryID(service, &entryID) == KERN_SUCCESS { tracker.detach(id: entryID) }
+            if IORegistryEntryGetRegistryEntryID(service, &entryID) == KERN_SUCCESS, tracker.detach(id: entryID) {
+                changed = true
+            }
         }
-        publish()
+        if changed { publish() }
     }
 
     private func publish() {
         let present = tracker.isPresent
         let was = isPresent
-        productName = tracker.current?.productName
-        serial = tracker.current?.serial
-        isPresent = present
+        let nextName = tracker.current?.productName
+        let nextSerial = tracker.current?.serial
+        if productName != nextName { productName = nextName }
+        if serial != nextSerial { serial = nextSerial }
+        if isPresent != present { isPresent = present }
         if present != was { onChange?(present) }
     }
 

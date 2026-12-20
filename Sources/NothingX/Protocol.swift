@@ -48,12 +48,17 @@ struct Frame {
 }
 
 enum Codec {
+    private static let crc16Table: [UInt16] = (0..<256).map { i in
+        var crc = UInt16(i)
+        for _ in 0..<8 { crc = (crc & 1) != 0 ? (crc >> 1) ^ 0xA001 : crc >> 1 }
+        return crc
+    }
+
     /// CRC16 Modbus (polynôme réfléchi 0xA001, init 0xFFFF).
     static func crc16(_ bytes: some Sequence<UInt8>) -> UInt16 {
         var crc: UInt16 = 0xFFFF
         for b in bytes {
-            crc ^= UInt16(b)
-            for _ in 0..<8 { crc = (crc & 1) != 0 ? (crc >> 1) ^ 0xA001 : crc >> 1 }
+            crc = (crc >> 8) ^ crc16Table[Int((crc ^ UInt16(b)) & 0xFF)]
         }
         return crc
     }
@@ -75,25 +80,35 @@ struct FrameParser {
     mutating func reset() { buffer.removeAll() }
 
     mutating func feed(_ data: [UInt8]) -> [Frame] {
-        buffer += data
+        buffer.append(contentsOf: data)
         var frames: [Frame] = []
-        while true {
-            guard let start = buffer.firstIndex(of: 0x55) else { buffer.removeAll(); break }
-            if start > 0 { buffer.removeFirst(start) }
+        var pos = 0
+        while pos < buffer.count {
+            guard let start = buffer[pos...].firstIndex(of: 0x55) else {
+                pos = buffer.count
+                break
+            }
+            pos = start
             // The control bytes differ by message kind (`60 01` for replies and most events, `20 03` for the
             // head-tracking stream), so only the CRC decides whether a candidate frame is real.
-            if buffer.count < 10 { break }
-            let len = Int(buffer[5]) | Int(buffer[6]) << 8
-            if len > 2048 { buffer.removeFirst(); continue }
+            let remaining = buffer.count - pos
+            if remaining < 10 { break }
+            let len = Int(buffer[pos + 5]) | Int(buffer[pos + 6]) << 8
+            if len > 2048 { pos += 1; continue }
             let total = 8 + len + 2
-            if buffer.count < total { break }
-            let body = Array(buffer[0..<(total - 2)])
-            let crc = UInt16(buffer[total - 2]) | UInt16(buffer[total - 1]) << 8
-            if Codec.crc16(body) != crc { buffer.removeFirst(); continue }
-            frames.append(Frame(cmd: UInt16(buffer[3]) | UInt16(buffer[4]) << 8,
-                                opId: buffer[7],
-                                payload: Array(buffer[8..<(total - 2)])))
-            buffer.removeFirst(total)
+            if remaining < total { break }
+            let crcOffset = pos + total - 2
+            let crc = UInt16(buffer[crcOffset]) | UInt16(buffer[crcOffset + 1]) << 8
+            if Codec.crc16(buffer[pos..<crcOffset]) != crc { pos += 1; continue }
+            frames.append(Frame(cmd: UInt16(buffer[pos + 3]) | UInt16(buffer[pos + 4]) << 8,
+                                opId: buffer[pos + 7],
+                                payload: Array(buffer[(pos + 8)..<crcOffset])))
+            pos += total
+        }
+        if pos >= buffer.count {
+            buffer.removeAll(keepingCapacity: true)
+        } else if pos > 0 {
+            buffer.removeFirst(pos)
         }
         return frames
     }

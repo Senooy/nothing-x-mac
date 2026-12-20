@@ -229,11 +229,18 @@ final class StereoRing {
     }
 
     func write(_ l: UnsafePointer<Float>, _ r: UnsafePointer<Float>, _ count: Int) {
+        guard count > 0 else { return }
         os_unfair_lock_lock(lock)
-        for i in 0..<count {
-            let index = (writePos + i) & (capacity - 1)
-            left[index] = l[i]
-            right[index] = r[i]
+        let skip = max(0, count - capacity)
+        let copyCount = count - skip
+        let start = (writePos + skip) & (capacity - 1)
+        let first = min(copyCount, capacity - start)
+        let second = copyCount - first
+        left.advanced(by: start).update(from: l.advanced(by: skip), count: first)
+        right.advanced(by: start).update(from: r.advanced(by: skip), count: first)
+        if second > 0 {
+            left.update(from: l.advanced(by: skip + first), count: second)
+            right.update(from: r.advanced(by: skip + first), count: second)
         }
         writePos += count
         if writePos - readPos > maxFill { readPos = writePos - keepAfterDrop }
@@ -241,23 +248,32 @@ final class StereoRing {
     }
 
     func read(left dstL: UnsafeMutablePointer<Float>, right dstR: UnsafeMutablePointer<Float>, _ count: Int) {
+        guard count > 0 else { return }
         os_unfair_lock_lock(lock)
         let available = writePos - readPos
         if !playing { playing = available >= prefill }
         var produced = 0
         if playing {
             produced = min(available, count)
-            for i in 0..<produced {
-                let index = (readPos + i) & (capacity - 1)
-                dstL[i] = left[index]
-                dstR[i] = right[index]
+            if produced > 0 {
+                let start = readPos & (capacity - 1)
+                let first = min(produced, capacity - start)
+                let second = produced - first
+                dstL.update(from: left.advanced(by: start), count: first)
+                dstR.update(from: right.advanced(by: start), count: first)
+                if second > 0 {
+                    dstL.advanced(by: first).update(from: left, count: second)
+                    dstR.advanced(by: first).update(from: right, count: second)
+                }
+                readPos += produced
             }
-            readPos += produced
             if produced < count { playing = false }   // underrun: rebuffer
         }
         os_unfair_lock_unlock(lock)
         if produced < count {
-            for i in produced..<count { dstL[i] = 0; dstR[i] = 0 }
+            let bytes = (count - produced) * MemoryLayout<Float>.stride
+            memset(dstL.advanced(by: produced), 0, bytes)
+            memset(dstR.advanced(by: produced), 0, bytes)
         }
     }
 }

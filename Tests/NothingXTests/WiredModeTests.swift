@@ -13,7 +13,9 @@ final class WiredModeTests: XCTestCase {
     func testRejectsOtherVendorsAndProducts() {
         XCTAssertFalse(USBHeadphoneMatch.matches(vendorID: 0x05AC, productName: "Nothing Headphone (1)"))
         XCTAssertFalse(USBHeadphoneMatch.matches(vendorID: 0xBE58, productName: "Nothing Ear (a) Charging Case"))
+        XCTAssertFalse(USBHeadphoneMatch.matches(vendorID: 0xBE57, productName: "Nothing Ear (a) Charging Case"))
         XCTAssertFalse(USBHeadphoneMatch.matches(vendorID: 0xBE58, productName: nil))
+        XCTAssertFalse(USBHeadphoneMatch.matches(vendorID: 0xBE57, productName: nil))
         XCTAssertFalse(USBHeadphoneMatch.matches(vendorID: 0xBE58, productName: ""))
     }
 

@@ -594,7 +594,7 @@ final class HeadphoneModel {
         anchorDetail = String(localized: "Capturing system audio")
         // The sensor stream sometimes does not start on the first request: ask again until samples arrive.
         Task {
-            for attempt in 1...4 {
+            for _ in 1...4 {
                 try? await Task.sleep(for: .seconds(2))
                 guard macAnchored, headPose.sampleCount == 0 else { return }
                 _ = await request(NT.Cmd.startHeadStream)

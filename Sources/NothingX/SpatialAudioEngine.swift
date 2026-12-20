@@ -162,26 +162,46 @@ final class AudioRing {
     }
 
     func write(_ src: UnsafePointer<Float>, _ count: Int) {
+        guard count > 0 else { return }
         os_unfair_lock_lock(lock)
-        for i in 0..<count { buffer[(writePos + i) & (capacity - 1)] = src[i] }
+        let skip = max(0, count - capacity)
+        let copyCount = count - skip
+        let start = (writePos + skip) & (capacity - 1)
+        let first = min(copyCount, capacity - start)
+        let second = copyCount - first
+        buffer.advanced(by: start).update(from: src.advanced(by: skip), count: first)
+        if second > 0 {
+            buffer.update(from: src.advanced(by: skip + first), count: second)
+        }
         writePos += count
         if writePos - readPos > maxFill { readPos = writePos - keepAfterDrop }
         os_unfair_lock_unlock(lock)
     }
 
     func read(into dst: UnsafeMutablePointer<Float>, _ count: Int) {
+        guard count > 0 else { return }
         os_unfair_lock_lock(lock)
         let available = writePos - readPos
         if !playing { playing = available >= prefill }
         var produced = 0
         if playing {
             produced = min(available, count)
-            for i in 0..<produced { dst[i] = buffer[(readPos + i) & (capacity - 1)] }
-            readPos += produced
+            if produced > 0 {
+                let start = readPos & (capacity - 1)
+                let first = min(produced, capacity - start)
+                let second = produced - first
+                dst.update(from: buffer.advanced(by: start), count: first)
+                if second > 0 {
+                    dst.advanced(by: first).update(from: buffer, count: second)
+                }
+                readPos += produced
+            }
             if produced < count { playing = false }   // underrun: rebuffer
         }
         os_unfair_lock_unlock(lock)
-        if produced < count { for i in produced..<count { dst[i] = 0 } }
+        if produced < count {
+            memset(dst.advanced(by: produced), 0, (count - produced) * MemoryLayout<Float>.stride)
+        }
     }
 }
 

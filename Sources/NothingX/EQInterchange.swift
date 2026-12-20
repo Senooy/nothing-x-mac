@@ -74,16 +74,16 @@ enum EQInterchange {
             let line = raw.trimmingCharacters(in: .whitespaces)
             if line.isEmpty || line.hasPrefix("#") { continue }
 
-            if let rest = value(of: "Preamp", in: line) {
-                if let v = firstNumber(#"^"#, in: rest) { result.preamp = v }
+            if let rest = value(matching: preampKeyRegex, in: line) {
+                if let v = firstNumber(matching: leadingNumberRegex, in: rest) { result.preamp = v }
                 continue
             }
-            if let rest = value(of: "GraphicEQ", in: line) {
+            if let rest = value(matching: graphicEQKeyRegex, in: line) {
                 graphicSeen = true
                 graphic = parseGraphic(rest, into: &result.warnings, line: lineNumber)
                 continue
             }
-            if let rest = filterBody(line) {
+            if let rest = value(matching: filterKeyRegex, in: line) {
                 if let f = parseFilter(rest, line: lineNumber, warnings: &result.warnings) {
                     result.filters.append(f)
                 }
@@ -106,15 +106,9 @@ enum EQInterchange {
     }
 
     /// `Key: value` (case-insensitive key); returns the part after the colon.
-    private static func value(of key: String, in line: String) -> String? {
-        guard line.range(of: "^\(key)\\s*:", options: [.regularExpression, .caseInsensitive]) != nil,
-              let colon = line.firstIndex(of: ":") else { return nil }
-        return String(line[line.index(after: colon)...]).trimmingCharacters(in: .whitespaces)
-    }
-
-    /// `Filter 3: ON PK ...` / `Filter: ON PK ...`; returns what follows the colon.
-    private static func filterBody(_ line: String) -> String? {
-        guard line.range(of: #"^Filter\s*\d*\s*:"#, options: [.regularExpression, .caseInsensitive]) != nil,
+    private static func value(matching regex: NSRegularExpression, in line: String) -> String? {
+        let range = NSRange(line.startIndex..., in: line)
+        guard regex.firstMatch(in: line, range: range) != nil,
               let colon = line.firstIndex(of: ":") else { return nil }
         return String(line[line.index(after: colon)...]).trimmingCharacters(in: .whitespaces)
     }
@@ -144,14 +138,14 @@ enum EQInterchange {
             return nil
         }
 
-        guard var freq = firstNumber(#"\bFc\s*=?\s*"#, in: rest), let gain = firstNumber(#"\bGain\s*=?\s*"#, in: rest) else {
+        guard var freq = firstNumber(matching: fcNumberRegex, in: rest), let gain = firstNumber(matching: gainNumberRegex, in: rest) else {
             warnings.append(String(format: String(localized: "Line %d: filter could not be read, ignored"), line))
             return nil
         }
         var q: Double
-        if let v = firstNumber(#"\bQ\s*=?\s*"#, in: rest) {
+        if let v = firstNumber(matching: qNumberRegex, in: rest) {
             q = v
-        } else if let bw = firstNumber(#"\bBW\s*(?:Oct\w*)?\s*=?\s*"#, in: rest), bw > 0 {
+        } else if let bw = firstNumber(matching: bwNumberRegex, in: rest), bw > 0 {
             // Bandwidth in octaves to Q: Q = sqrt(2^BW) / (2^BW - 1).
             let p = pow(2, bw)
             q = p > 1 ? p.squareRoot() / (p - 1) : 0
@@ -210,17 +204,29 @@ enum EQInterchange {
 
     private static let numberPattern = #"([-+]?(?:\d+(?:[.,]\d*)?|[.,]\d+))"#
 
+    private static func compileRegex(_ pattern: String) -> NSRegularExpression {
+        try! NSRegularExpression(pattern: pattern, options: [.caseInsensitive])
+    }
+
+    private static let preampKeyRegex = compileRegex(#"^Preamp\s*:"#)
+    private static let graphicEQKeyRegex = compileRegex(#"^GraphicEQ\s*:"#)
+    private static let filterKeyRegex = compileRegex(#"^Filter\s*\d*\s*:"#)
+    private static let leadingNumberRegex = compileRegex(#"^"# + numberPattern)
+    private static let fcNumberRegex = compileRegex(#"\bFc\s*=?\s*"# + numberPattern)
+    private static let gainNumberRegex = compileRegex(#"\bGain\s*=?\s*"# + numberPattern)
+    private static let qNumberRegex = compileRegex(#"\bQ\s*=?\s*"# + numberPattern)
+    private static let bwNumberRegex = compileRegex(#"\bBW\s*(?:Oct\w*)?\s*=?\s*"# + numberPattern)
+
     /// Parses `1.5` and `1,5` alike.
     private static func parseNumber(_ s: String) -> Double? {
         guard let v = Double(s.replacingOccurrences(of: ",", with: ".")), v.isFinite else { return nil }
         return v
     }
 
-    /// The number that follows `prefix` (a regex) in `s`.
-    private static func firstNumber(_ prefix: String, in s: String) -> Double? {
-        guard let re = try? NSRegularExpression(pattern: prefix + numberPattern, options: [.caseInsensitive]) else { return nil }
+    /// The number captured by group 1 of `regex` in `s`.
+    private static func firstNumber(matching regex: NSRegularExpression, in s: String) -> Double? {
         let range = NSRange(s.startIndex..., in: s)
-        guard let m = re.firstMatch(in: s, range: range), m.numberOfRanges > 1,
+        guard let m = regex.firstMatch(in: s, range: range), m.numberOfRanges > 1,
               let r = Range(m.range(at: 1), in: s) else { return nil }
         return parseNumber(String(s[r]))
     }

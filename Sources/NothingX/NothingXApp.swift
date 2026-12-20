@@ -26,10 +26,16 @@ struct WindowConfigurator: NSViewRepresentable {
 
     final class ConfiguratorView: NSView {
         private var observers: [NSObjectProtocol] = []
-        private var hiddenWatchers: [NSKeyValueObservation] = []
+        private var hiddenWatchers: [ObjectIdentifier: NSKeyValueObservation] = [:]
         var windowTitle = "Nothing X"
 
+        deinit {
+            for observer in observers { NotificationCenter.default.removeObserver(observer) }
+        }
+
         override func viewDidMoveToWindow() {
+            for observer in observers { NotificationCenter.default.removeObserver(observer) }
+            observers.removeAll()
             guard let window else { return }
             window.title = windowTitle
             window.styleMask.formUnion([.titled, .closable, .miniaturizable, .fullSizeContentView])
@@ -74,10 +80,11 @@ struct WindowConfigurator: NSViewRepresentable {
                 let name = String(describing: type(of: sub))
                 if name == "NSTitlebarBackgroundView" || sub is NSVisualEffectView {
                     if !sub.isHidden { sub.isHidden = true }
-                    if !hiddenWatchers.contains(where: { _ in false }) {
-                        hiddenWatchers.append(sub.observe(\.isHidden, options: [.new]) { v, _ in
+                    let key = ObjectIdentifier(sub)
+                    if hiddenWatchers[key] == nil {
+                        hiddenWatchers[key] = sub.observe(\.isHidden, options: [.new]) { v, _ in
                             if !v.isHidden { v.isHidden = true }
-                        })
+                        }
                     }
                 } else {
                     hideTitlebarBackground(in: sub)

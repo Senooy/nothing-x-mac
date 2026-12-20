@@ -180,4 +180,43 @@ final class StereoRingTests: XCTestCase {
         XCTAssertEqual(ring.fill, 0)
         XCTAssertEqual(read(ring, count: 8).l, [Float](repeating: 0, count: 8))
     }
+
+    func testWrapAroundBoundary() {
+        let ring = StereoRing()
+        // Advance write/read positions past the 32768-frame wrap boundary in 1024-frame blocks.
+        var nextWrite = 0
+        var nextRead = 0
+        for _ in 0..<40 {
+            write(ring, from: nextWrite, count: 1024)
+            nextWrite += 1024
+            let out = read(ring, count: 1024)
+            XCTAssertEqual(out.l, (nextRead..<(nextRead + 1024)).map(Float.init))
+            XCTAssertEqual(out.r, out.l.map { -$0 })
+            nextRead += 1024
+        }
+        // Explicitly straddle the boundary with an unaligned block size.
+        write(ring, from: nextWrite, count: 1500)
+        let out = read(ring, count: 1500)
+        XCTAssertEqual(out.l, (nextWrite..<(nextWrite + 1500)).map(Float.init))
+        XCTAssertEqual(out.r, out.l.map { -$0 })
+    }
+}
+
+final class AudioRingTests: XCTestCase {
+    func testWrapAroundAndUnderrun() {
+        let ring = AudioRing()
+        var next = 0
+        for _ in 0..<40 {
+            let input = (next..<(next + 1024)).map(Float.init)
+            input.withUnsafeBufferPointer { ring.write($0.baseAddress!, input.count) }
+            var output = [Float](repeating: .nan, count: 1024)
+            output.withUnsafeMutableBufferPointer { ring.read(into: $0.baseAddress!, $0.count) }
+            XCTAssertEqual(output, input)
+            next += 1024
+        }
+        // Underrun zero-fills the remainder.
+        var tail = [Float](repeating: .nan, count: 64)
+        tail.withUnsafeMutableBufferPointer { ring.read(into: $0.baseAddress!, $0.count) }
+        XCTAssertEqual(tail, [Float](repeating: 0, count: 64))
+    }
 }
