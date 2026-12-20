@@ -7,6 +7,7 @@ final class WiredModeTests: XCTestCase {
     func testMatchesNothingHeadphone() {
         XCTAssertTrue(USBHeadphoneMatch.matches(vendorID: 0xBE58, productName: "Nothing Headphone (1)"))
         XCTAssertTrue(USBHeadphoneMatch.matches(vendorID: 48728, productName: "nothing headphone (2)"))
+        XCTAssertTrue(USBHeadphoneMatch.matches(vendorID: 48727, productName: "Nothing Headphone (1) Pro"))
     }
 
     func testRejectsOtherVendorsAndProducts() {

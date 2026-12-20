@@ -8,13 +8,13 @@ import Observation
 
 /// What the monitor decides from a USB device's registry properties. Pure, so it is unit-tested.
 enum USBHeadphoneMatch {
-    /// "Nothing Tech" USB vendor id.
-    static let vendorID = 0xBE58
+    /// "Nothing Tech" USB vendor ids: Headphone (1) and (2) report 0xBE58, Headphone (1) Pro reports 0xBE57.
+    static let vendorIDs: Set<Int> = [0xBE58, 0xBE57]
     /// Other Nothing USB products must not match: the product name has to say "Headphone".
     static let productFragment = "Headphone"
 
     static func matches(vendorID: Int, productName: String?) -> Bool {
-        guard vendorID == Self.vendorID, let productName else { return false }
+        guard vendorIDs.contains(vendorID), let productName else { return false }
         return productName.localizedCaseInsensitiveContains(productFragment)
     }
 }
@@ -157,12 +157,11 @@ final class USBHeadphoneMonitor {
             }
         }
 
-        /// USB devices of the Nothing vendor. The product name is checked in `USBHeadphoneMatch`.
+        /// All USB devices: Nothing uses more than one vendor id and `IOPropertyMatch` cannot express "any of",
+        /// so vendor and product name are both checked in `USBHeadphoneMatch`. Removal goes by registry id,
+        /// so terminations of unrelated devices are ignored by the tracker.
         private static func matching() -> CFMutableDictionary {
-            let dict = IOServiceMatching("IOUSBHostDevice") as NSMutableDictionary
-            // Matched against the registry properties; a top-level `idVendor` key matches nothing on IOUSBHostDevice.
-            dict["IOPropertyMatch"] = ["idVendor": NSNumber(value: USBHeadphoneMatch.vendorID)]
-            return dict as CFMutableDictionary
+            IOServiceMatching("IOUSBHostDevice")
         }
 
         private func teardown() {

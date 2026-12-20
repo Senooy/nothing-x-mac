@@ -654,6 +654,8 @@ final class HeadphoneModel {
         usbPresent = present
         // Show the serial number even though the Bluetooth link never ran (the USB descriptor carries the same one).
         if present, serial == nil { serial = usbMonitor.serial }
+        // Same for the model name: without Bluetooth it is the only way to tell a (1) Pro (`isPro`) from a (1).
+        if present, connection != .connected, let name = usbMonitor.productName { deviceName = name }
         // The Mac-anchor renderer needs the Bluetooth sensor stream and output: stop it (the choice is remembered).
         if isWired { stopMacAnchor(remember: true) }
         WiredOutputController.shared.usbPresenceChanged(present)
